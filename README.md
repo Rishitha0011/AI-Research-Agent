@@ -1,4 +1,6 @@
-# AI Research Agent 🤖
+# AI Research Agent 🤖 # Intelligent Research Assistant
+
+An AI-powered research assistant built with LangGraph and a local LLM using Ollama.
 
 An AI-powered research assistant built with **LangGraph**, **LangChain**, and **Ollama**.
 
