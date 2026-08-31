@@ -1,13 +1,14 @@
-"""This module provides example tools for web scraping and search functionality.
+"""Tools used by the AI Research Assistant.
 
-It includes a basic Tavily search function (as an example)
-
-These tools are intended as free examples to get started. For production use,
-consider implementing more robust and specialized tools tailored to your needs.
+The agent can use web search for up-to-date information
+and a calculator for mathematical expressions.
 """
 
+import ast
+import operator
 from typing import Any, Callable, List, cast
 
+from langchain_core.tools import tool
 from langchain_tavily import TavilySearch
 from langgraph.runtime import get_runtime
 
@@ -15,15 +16,80 @@ from react_agent.context import Context
 
 
 async def search(query: str) -> dict[str, Any] | None:
-    """Search for general web results.
-
-    This function performs a search using the Tavily search engine, which is designed
-    to provide comprehensive, accurate, and trusted results. It's particularly useful
-    for answering questions about current events.
-    """
+    """Search the web for current and general information."""
     runtime = get_runtime(Context)
-    wrapped = TavilySearch(max_results=runtime.context.max_search_results)
-    return cast(dict[str, Any], await wrapped.ainvoke({"query": query}))
+
+    wrapped = TavilySearch(
+        max_results=runtime.context.max_search_results
+    )
+
+    return cast(
+        dict[str, Any],
+        await wrapped.ainvoke({"query": query})
+    )
 
 
-TOOLS: List[Callable[..., Any]] = [search]
+# Supported mathematical operators
+_OPERATORS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.Pow: operator.pow,
+    ast.Mod: operator.mod,
+    ast.USub: operator.neg,
+}
+
+
+def _calculate(node):
+    """Safely evaluate a mathematical expression."""
+    if isinstance(node, ast.Constant):
+        if isinstance(node.value, (int, float)):
+            return node.value
+        raise ValueError("Only numbers are allowed.")
+
+    if isinstance(node, ast.BinOp):
+        left = _calculate(node.left)
+        right = _calculate(node.right)
+
+        operation = _OPERATORS.get(type(node.op))
+
+        if operation is None:
+            raise ValueError("Unsupported operator.")
+
+        return operation(left, right)
+
+    if isinstance(node, ast.UnaryOp):
+        operand = _calculate(node.operand)
+
+        operation = _OPERATORS.get(type(node.op))
+
+        if operation is None:
+            raise ValueError("Unsupported operator.")
+
+        return operation(operand)
+
+    raise ValueError("Invalid mathematical expression.")
+
+
+@tool
+def calculator(expression: str) -> str:
+    """Calculate a mathematical expression.
+
+    Use this tool when the user asks for arithmetic calculations.
+    Example: '25 * 4 + 10'
+    """
+    try:
+        tree = ast.parse(expression, mode="eval")
+        result = _calculate(tree.body)
+
+        return str(result)
+
+    except Exception:
+        return "Unable to calculate the expression."
+
+
+TOOLS: List[Callable[..., Any]] = [
+    search,
+    calculator,
+]
